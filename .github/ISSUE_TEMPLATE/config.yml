@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: How to build the app
+    url: https://github.com/NOT-ARAAF/NexLauncher-Android/blob/main/docs/BUILD.md
+    about: Toolchain versions, signing and the JNI rebuild steps.
+  - name: Why the game does not draw yet
+    url: https://github.com/NOT-ARAAF/NexLauncher-Android/blob/main/docs/NATIVE_RUNTIME.md
+    about: The missing GLFW/EGL glue and what a glue pack must contain.

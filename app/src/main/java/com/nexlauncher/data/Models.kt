@@ -180,6 +180,8 @@ data class JavaRuntime(
 @Serializable
 data class LauncherSettings(
     val accentColor: Long = 0xFF8A7CFF,
+    val backgroundStyle: String = "poster",
+    val backgroundPoster: String = "aurora",
     val darkTheme: Boolean = true,
     val themeMode: String = "dark",
     val uiScale: Float = 1.0f,

@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -69,12 +70,20 @@ fun NexCard(
     val shape = RoundedCornerShape(NexDimens.cardRadius)
     val fill = if (dark) NexColors.Card else MaterialTheme.colorScheme.surface
     val border = if (dark) Color.White.copy(alpha = 0.07f) else MaterialTheme.colorScheme.outline
+    // A faint accent wash keeps every card in the client's colour story.
+    val fillBrush = if (dark) {
+        Brush.linearGradient(
+            listOf(fill, lerp(fill, MaterialTheme.colorScheme.primary, 0.09f))
+        )
+    } else {
+        Brush.linearGradient(listOf(fill, fill))
+    }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(fill)
+            .background(fillBrush)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .border(1.dp, border, shape)
             .padding(contentPadding),
@@ -90,6 +99,18 @@ fun SectionTitle(title: String, action: String? = null, onAction: (() -> Unit)? 
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(12.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(MaterialTheme.colorScheme.primary, NexColors.NeonPink)
+                        )
+                    )
+            )
+            Spacer(Modifier.width(7.dp))
             Text(
                 text = title.uppercase(),
                 style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
@@ -178,8 +199,16 @@ fun PrimaryAction(
     Row(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
+            .shadow(
+                elevation = if (enabled) 12.dp else 0.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = accent,
+                spotColor = accent
+            )
             .clip(shape)
             .background(brush)
+            .border(1.dp, Color.White.copy(alpha = 0.22f), shape)
             .clickable(
                 enabled = enabled && !loading,
                 interactionSource = interaction,

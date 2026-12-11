@@ -34,7 +34,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -68,8 +67,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -80,16 +81,20 @@ import com.nexlauncher.data.DownloadState
 import com.nexlauncher.data.DownloadTask
 import com.nexlauncher.data.Instance
 import com.nexlauncher.data.NewsItem
+import com.nexlauncher.ui.theme.NexArt
 import com.nexlauncher.ui.theme.NexColors
 import com.nexlauncher.ui.theme.NexDimens
+import com.nexlauncher.ui.theme.NexPoster
+import com.nexlauncher.ui.theme.deepOf
+import com.nexlauncher.ui.theme.diagonalStreaks
 import com.nexlauncher.ui.theme.glowOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Home is the client's landing screen: one hero with the selected version and a big Play
- * button, the player's instances, the content store and Minecraft news.
+ * Home is the client's landing screen: one poster hero with the selected version and a big
+ * Play button, featured art, the player's instances, the content store and Minecraft news.
  */
 @Composable
 fun HomeScreen(
@@ -133,6 +138,9 @@ fun HomeScreen(
     val skin = wardrobe.avatarSkin
     val cape = wardrobe.equippedIn(CosmeticKind.CAPE)
     val accountSkin = activeAccount?.skinUrl
+    val heroPoster = remember(selected?.id) {
+        selected?.let { NexArt.posterFor(it.id + it.mcVersion) } ?: NexArt.hero
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -152,6 +160,7 @@ fun HomeScreen(
         item {
             HeroCard(
                 instance = selected,
+                poster = heroPoster,
                 username = activeAccount?.username,
                 skinUrl = accountSkin ?: skin?.assetUrl,
                 capeUrl = cape?.assetUrl,
@@ -195,12 +204,27 @@ fun HomeScreen(
                     title = "Finish setup",
                     detail = when {
                         installed.isEmpty() -> "Install a Minecraft version to start playing."
-                        !runtime.jvmReady -> "The Android Java runtime downloads on first play."
+                        !runtime.jvmReady -> "The Java runtime is bundled with the app and unpacks on first play."
                         else -> "LWJGL for Android downloads on first play."
                     },
                     onClick = onOpenSetup
                 )
             }
+        }
+
+        item {
+            HomeSectionTitle(
+                title = "Featured",
+                action = "Browse",
+                onAction = onOpenVersions
+            )
+        }
+        item {
+            FeaturedRow(
+                onOpenVersions = onOpenVersions,
+                onOpenMods = onOpenMods,
+                onOpenWardrobe = onOpenWardrobe
+            )
         }
 
         item {
@@ -314,19 +338,19 @@ private fun HomeHeader(
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .size(36.dp)
                 .clip(RoundedCornerShape(11.dp))
                 .background(
                     Brush.linearGradient(
                         listOf(
-                            glowOf(MaterialTheme.colorScheme.primary),
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                            NexColors.NeonViolet,
+                            NexColors.NeonPink.copy(alpha = 0.85f)
                         )
                     )
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Text("N", fontWeight = FontWeight.Black, color = Color(0xFF0B0716), fontSize = 17.sp)
+            Text("N", fontWeight = FontWeight.Black, color = Color.White, fontSize = 18.sp)
         }
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -354,14 +378,14 @@ private fun HomeHeader(
                         .align(Alignment.TopEnd)
                         .size(17.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
+                        .background(NexColors.NeonGreen),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         downloadCount.toString(),
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF0B0716)
+                        color = Color(0xFF07130C)
                     )
                 }
             }
@@ -381,10 +405,11 @@ private fun HomeHeader(
     }
 }
 
-/** Big landing panel: version information, animated player render and the Play button. */
+/** Big landing panel: poster art, version information, player render and the Play button. */
 @Composable
 private fun HeroCard(
     instance: Instance?,
+    poster: NexPoster,
     username: String?,
     skinUrl: String?,
     capeUrl: String?,
@@ -393,44 +418,76 @@ private fun HeroCard(
     onPlay: () -> Unit,
     onChooseVersion: () -> Unit
 ) {
-    val accent = MaterialTheme.colorScheme.primary
+    val accent = poster.accent
     val shape = RoundedCornerShape(NexDimens.cardRadius + 2.dp)
     val pulse = rememberInfiniteTransition(label = "hero-glow")
     val glow by pulse.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 0.85f,
-        animationSpec = infiniteRepeatable(tween(2600), repeatMode = RepeatMode.Reverse),
+        initialValue = 0.35f,
+        targetValue = 0.8f,
+        animationSpec = infiniteRepeatable(tween(2800), repeatMode = RepeatMode.Reverse),
         label = "hero-glow-value"
     )
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(258.dp)
+            .height(272.dp)
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        accent.copy(alpha = 0.42f),
-                        NexColors.CardHigh.copy(alpha = 0.98f),
-                        NexColors.Card
+            .background(NexColors.Card)
+    ) {
+        AsyncImage(
+            model = NexArt.uri(poster.file),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        // Readability scrim: dark on the left, colour on the right.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color(0xF20A0714),
+                            Color(0xC40A0714),
+                            accent.copy(alpha = 0.22f),
+                            Color.Transparent
+                        )
                     )
                 )
-            )
-            .border(1.dp, Color.White.copy(alpha = 0.09f), shape)
-            .drawBehind {
-                val r = size.width * 0.62f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(glowOf(accent).copy(alpha = 0.30f * glow), Color.Transparent),
-                        center = Offset(size.width * 0.82f, size.height * 0.42f),
-                        radius = r
-                    ),
-                    radius = r,
-                    center = Offset(size.width * 0.82f, size.height * 0.42f)
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color(0x99100614), Color(0xF20A0714))
+                    )
                 )
-            }
-    ) {
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    diagonalStreaks(accent, 0.16f)
+                    val r = size.width * 0.62f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(glowOf(accent).copy(alpha = 0.22f * glow), Color.Transparent),
+                            center = Offset(size.width * 0.82f, size.height * 0.36f),
+                            radius = r
+                        ),
+                        radius = r,
+                        center = Offset(size.width * 0.82f, size.height * 0.36f)
+                    )
+                }
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+        )
+
         Box(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
@@ -452,12 +509,21 @@ private fun HeroCard(
                 .fillMaxSize()
                 .padding(18.dp)
         ) {
-            Text(
-                "MINECRAFT",
-                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.sp),
-                color = Color.White.copy(alpha = 0.75f)
-            )
-            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(accent)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    poster.tagline.uppercase(),
+                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.sp),
+                    color = Color.White.copy(alpha = 0.82f)
+                )
+            }
+            Spacer(Modifier.height(6.dp))
             Text(
                 instance?.mcVersion ?: "No version",
                 style = MaterialTheme.typography.displaySmall,
@@ -467,11 +533,11 @@ private fun HeroCard(
             )
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                HeroChip(instance?.loader?.label ?: "Vanilla")
+                HeroChip(instance?.loader?.label ?: "Vanilla", tint = accent)
                 Spacer(Modifier.width(6.dp))
                 HeroChip(
                     if (instance?.installed == true) "Installed" else "Not installed",
-                    tint = if (instance?.installed == true) NexColors.Emerald else NexColors.Amber
+                    tint = if (instance?.installed == true) NexColors.NeonGreen else NexColors.NeonAmber
                 )
             }
             Spacer(Modifier.height(10.dp))
@@ -494,7 +560,7 @@ private fun HeroCard(
                     Icon(
                         Icons.Default.CheckCircle,
                         contentDescription = "Signed in",
-                        tint = NexColors.Emerald,
+                        tint = NexColors.NeonGreen,
                         modifier = Modifier.size(13.dp)
                     )
                 }
@@ -515,7 +581,7 @@ private fun HeroCard(
                     !instance.installed -> "Install"
                     else -> "Play"
                 },
-                modifier = Modifier.width(186.dp),
+                modifier = Modifier.width(190.dp),
                 onClick = onPlay
             )
         }
@@ -527,7 +593,8 @@ private fun HeroChip(text: String, tint: Color = Color.White) {
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(Color.White.copy(alpha = 0.10f))
+            .background(Color.Black.copy(alpha = 0.35f))
+            .border(1.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -541,20 +608,20 @@ private fun HeroChip(text: String, tint: Color = Color.White) {
         Text(
             text,
             style = MaterialTheme.typography.labelSmall,
-            color = Color.White.copy(alpha = 0.92f),
+            color = Color.White.copy(alpha = 0.94f),
             maxLines = 1
         )
     }
 }
 
-/** The one call to action: large, gradient filled, springs when pressed. */
+/** The one call to action: bright green gradient, gloss line, springs when pressed. */
 @Composable
 private fun PlayButton(
     label: String,
     modifier: Modifier = Modifier,
+    tint: Color = NexColors.NeonGreen,
     onClick: () -> Unit
 ) {
-    val accent = MaterialTheme.colorScheme.primary
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -563,33 +630,148 @@ private fun PlayButton(
         label = "play-press"
     )
     val shape = RoundedCornerShape(16.dp)
-    Row(
+    Box(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
-            .background(Brush.linearGradient(listOf(glowOf(accent), accent)))
+            .background(Brush.linearGradient(listOf(glowOf(tint), tint, deepOf(tint))))
+            .border(1.dp, Color.White.copy(alpha = 0.25f), shape)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .height(54.dp)
-            .padding(horizontal = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
+            .height(56.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Icon(
-            Icons.Default.PlayArrow,
-            contentDescription = null,
-            tint = Color(0xFF0B0716),
-            modifier = Modifier.size(23.dp)
+        // Gloss on the top half, like the Lunar play button.
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(26.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.28f), Color.Transparent)
+                    )
+                )
         )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            label.uppercase(),
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontWeight = FontWeight.Black,
-                letterSpacing = 1.2.sp,
-                fontSize = 15.sp
-            ),
-            color = Color(0xFF0B0716)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Default.PlayArrow,
+                contentDescription = null,
+                tint = Color(0xFF06140B),
+                modifier = Modifier.size(24.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                label.uppercase(),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.4.sp,
+                    fontSize = 16.sp
+                ),
+                color = Color(0xFF06140B)
+            )
+        }
+    }
+}
+
+/** Poster row: each card is art plus a coloured tag and a title. */
+@Composable
+private fun FeaturedRow(
+    onOpenVersions: () -> Unit,
+    onOpenMods: () -> Unit,
+    onOpenWardrobe: () -> Unit
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(vertical = 2.dp)
+    ) {
+        items(NexArt.posters, key = { it.id }) { poster ->
+            PosterCard(poster) {
+                when (poster.route) {
+                    "installer" -> onOpenMods()
+                    "wardrobe" -> onOpenWardrobe()
+                    else -> onOpenVersions()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PosterCard(poster: NexPoster, width: Dp = 214.dp, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Box(
+        modifier = Modifier
+            .width(width)
+            .height(124.dp)
+            .clip(shape)
+            .background(NexColors.Card)
+            .clickable(onClick = onClick)
+    ) {
+        AsyncImage(
+            model = NexArt.uri(poster.file),
+            contentDescription = poster.title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
         )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color(0x66100612), Color(0xEE0A0714))
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(poster.accent.copy(alpha = 0.22f), Color.Transparent)
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .border(1.dp, poster.accent.copy(alpha = 0.22f), shape)
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(12.dp)
+        ) {
+            Text(
+                poster.tagline.uppercase(),
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
+                color = poster.accent
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                poster.title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(10.dp)
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.35f))
+                .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Default.KeyboardArrowRight,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(15.dp)
+            )
+        }
     }
 }
 
@@ -601,10 +783,10 @@ private fun QuickActions(
     onOpenSettings: () -> Unit
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        QuickAction(Icons.Default.List, "Versions", Modifier.weight(1f), onOpenVersions)
-        QuickAction(Icons.Default.Build, "Installer", Modifier.weight(1f), onOpenMods)
-        QuickAction(Icons.Default.Face, "Cosmetics", Modifier.weight(1f), onOpenWardrobe)
-        QuickAction(Icons.Default.Settings, "Settings", Modifier.weight(1f), onOpenSettings)
+        QuickAction(Icons.Default.List, "Versions", NexColors.NeonViolet, Modifier.weight(1f), onOpenVersions)
+        QuickAction(Icons.Default.Build, "Installer", NexColors.NeonCyan, Modifier.weight(1f), onOpenMods)
+        QuickAction(Icons.Default.Face, "Cosmetics", NexColors.NeonPink, Modifier.weight(1f), onOpenWardrobe)
+        QuickAction(Icons.Default.Settings, "Settings", NexColors.NeonAmber, Modifier.weight(1f), onOpenSettings)
     }
 }
 
@@ -612,25 +794,38 @@ private fun QuickActions(
 private fun QuickAction(
     icon: ImageVector,
     label: String,
+    tint: Color,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val dark = true
+    val shape = RoundedCornerShape(NexDimens.innerRadius)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(NexDimens.innerRadius))
-            .background(NexColors.Card.copy(alpha = if (dark) 0.92f else 1f))
-            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(NexDimens.innerRadius))
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(tint.copy(alpha = 0.26f), NexColors.Card)
+                )
+            )
+            .border(1.dp, tint.copy(alpha = 0.26f), shape)
             .clickable(onClick = onClick)
             .padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(
-            icon,
-            contentDescription = label,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(21.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(tint.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
         Spacer(Modifier.height(6.dp))
         Text(
             label,
@@ -680,6 +875,18 @@ private fun HomeSectionTitle(title: String, action: String? = null, onAction: ((
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(
+            modifier = Modifier
+                .width(4.dp)
+                .height(18.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(MaterialTheme.colorScheme.primary, NexColors.NeonPink)
+                    )
+                )
+        )
+        Spacer(Modifier.width(9.dp))
         Text(
             title,
             style = MaterialTheme.typography.headlineSmall,
@@ -730,26 +937,34 @@ private fun InstanceCarousel(
         item {
             Column(
                 modifier = Modifier
-                    .width(128.dp)
-                    .height(126.dp)
+                    .width(152.dp)
+                    .height(138.dp)
                     .clip(RoundedCornerShape(NexDimens.innerRadius))
                     .background(Color.White.copy(alpha = 0.03f))
                     .border(
                         1.dp,
-                        Color.White.copy(alpha = 0.10f),
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
                         RoundedCornerShape(NexDimens.innerRadius)
                     )
                     .clickable(onClick = onNew),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Icon(
-                    Icons.Default.Add,
-                    contentDescription = "New instance",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(Modifier.height(5.dp))
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.Add,
+                        contentDescription = "New instance",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
                 Text(
                     "New",
                     style = MaterialTheme.typography.labelMedium,
@@ -762,72 +977,82 @@ private fun InstanceCarousel(
 
 @Composable
 private fun InstanceCard(instance: Instance, selected: Boolean, onClick: () -> Unit) {
-    val accent = MaterialTheme.colorScheme.primary
+    val poster = remember(instance.id) { NexArt.posterFor(instance.id + instance.mcVersion) }
+    val accent = poster.accent
     val border by animateColorAsState(
-        if (selected) accent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.07f),
+        if (selected) accent.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.08f),
         tween(220),
         label = "instance-border"
     )
-    Column(
+    Box(
         modifier = Modifier
-            .width(168.dp)
-            .height(126.dp)
+            .width(182.dp)
+            .height(138.dp)
             .clip(RoundedCornerShape(NexDimens.innerRadius))
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        accent.copy(alpha = if (selected) 0.24f else 0.10f),
-                        NexColors.Card
-                    )
-                )
-            )
+            .background(NexColors.Card)
             .border(1.dp, border, RoundedCornerShape(NexDimens.innerRadius))
             .clickable(onClick = onClick)
-            .padding(12.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF3F6B33)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("MC", fontSize = 8.5.sp, fontWeight = FontWeight.Black, color = Color(0xFFEAF6DD))
+        AsyncImage(
+            model = NexArt.uri(poster.file),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xAA0A0714), Color(0xCC100A1E), Color(0xF20A0714))
+                    )
+                )
+        )
+        Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Brush.linearGradient(listOf(glowOf(accent), deepOf(accent)))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("MC", fontSize = 8.5.sp, fontWeight = FontWeight.Black, color = Color.White)
+                }
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    instance.loader.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.85f),
+                    maxLines = 1
+                )
             }
-            Spacer(Modifier.width(7.dp))
+            Spacer(Modifier.weight(1f))
             Text(
-                instance.loader.label,
+                instance.mcVersion,
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                instance.name,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.8f),
-                maxLines = 1
+                color = Color.White.copy(alpha = 0.7f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                when {
+                    !instance.installed -> "Not installed"
+                    instance.lastPlayed > 0 -> Fmt.relative(instance.lastPlayed)
+                    else -> "Ready"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (instance.installed) NexColors.NeonGreen else NexColors.NeonAmber
             )
         }
-        Spacer(Modifier.weight(1f))
-        Text(
-            instance.mcVersion,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            instance.name,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            when {
-                !instance.installed -> "Not installed"
-                instance.lastPlayed > 0 -> Fmt.relative(instance.lastPlayed)
-                else -> "Ready"
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = if (instance.installed) NexColors.Emerald else NexColors.Amber
-        )
     }
 }
 
@@ -835,16 +1060,16 @@ private fun InstanceCard(instance: Instance, selected: Boolean, onClick: () -> U
 private fun DiscoverGrid(onOpenMods: () -> Unit, onOpenWardrobe: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            DiscoverTile(Icons.Default.Build, "Mods", "Modrinth", Modifier.weight(1f), onOpenMods)
-            DiscoverTile(Icons.Default.List, "Modpacks", "Curated", Modifier.weight(1f), onOpenMods)
+            DiscoverTile(Icons.Default.Build, "Mods", "Modrinth", NexColors.NeonGreen, Modifier.weight(1f), onOpenMods)
+            DiscoverTile(Icons.Default.List, "Modpacks", "Curated", NexColors.NeonCyan, Modifier.weight(1f), onOpenMods)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            DiscoverTile(Icons.Default.Star, "Resource packs", "Textures", Modifier.weight(1f), onOpenMods)
-            DiscoverTile(Icons.Default.Search, "Shaders", "Visuals", Modifier.weight(1f), onOpenMods)
+            DiscoverTile(Icons.Default.Star, "Resource packs", "Textures", NexColors.NeonAmber, Modifier.weight(1f), onOpenMods)
+            DiscoverTile(Icons.Default.Search, "Shaders", "Visuals", NexColors.NeonViolet, Modifier.weight(1f), onOpenMods)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            DiscoverTile(Icons.Default.Face, "Cosmetics", "Skins and capes", Modifier.weight(1f), onOpenWardrobe)
-            DiscoverTile(Icons.Default.KeyboardArrowDown, "Downloads", "Transfers", Modifier.weight(1f), onOpenMods)
+            DiscoverTile(Icons.Default.Face, "Cosmetics", "Skins and capes", NexColors.NeonPink, Modifier.weight(1f), onOpenWardrobe)
+            DiscoverTile(Icons.Default.KeyboardArrowDown, "Downloads", "Transfers", NexColors.NeonBlue, Modifier.weight(1f), onOpenMods)
         }
     }
 }
@@ -854,14 +1079,20 @@ private fun DiscoverTile(
     icon: ImageVector,
     title: String,
     subtitle: String,
+    tint: Color,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val shape = RoundedCornerShape(NexDimens.innerRadius)
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(NexDimens.innerRadius))
-            .background(NexColors.Card)
-            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(NexDimens.innerRadius))
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(tint.copy(alpha = 0.20f), NexColors.Card)
+                )
+            )
+            .border(1.dp, tint.copy(alpha = 0.20f), shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 11.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -870,13 +1101,13 @@ private fun DiscoverTile(
             modifier = Modifier
                 .size(32.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+                .background(tint.copy(alpha = 0.20f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = tint,
                 modifier = Modifier.size(17.dp)
             )
         }
@@ -892,7 +1123,7 @@ private fun DiscoverTile(
             Text(
                 subtitle,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = tint.copy(alpha = 0.85f),
                 maxLines = 1
             )
         }
@@ -945,13 +1176,13 @@ private fun SetupNotice(title: String, detail: String, onClick: () -> Unit) {
                 modifier = Modifier
                     .size(30.dp)
                     .clip(RoundedCornerShape(9.dp))
-                    .background(NexColors.Amber.copy(alpha = 0.16f)),
+                    .background(NexColors.NeonAmber.copy(alpha = 0.18f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     Icons.Default.Warning,
                     contentDescription = null,
-                    tint = NexColors.Amber,
+                    tint = NexColors.NeonAmber,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -985,7 +1216,8 @@ private fun NewsRow(item: NewsItem) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(NexDimens.innerRadius))
-            .background(NexColors.Card.copy(alpha = 0.7f))
+            .background(NexColors.Card.copy(alpha = 0.8f))
+            .border(1.dp, Color.White.copy(alpha = 0.05f), RoundedCornerShape(NexDimens.innerRadius))
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -993,22 +1225,27 @@ private fun NewsRow(item: NewsItem) {
             AsyncImage(
                 model = item.imageUrl,
                 contentDescription = null,
+                contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(52.dp)
+                    .size(54.dp)
                     .clip(RoundedCornerShape(10.dp))
             )
         } else {
             Box(
                 modifier = Modifier
-                    .size(52.dp)
+                    .size(54.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                    .background(
+                        Brush.linearGradient(
+                            listOf(NexColors.NeonViolet.copy(alpha = 0.30f), NexColors.Card)
+                        )
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     Icons.Default.List,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = NexColors.NeonViolet,
                     modifier = Modifier.size(18.dp)
                 )
             }

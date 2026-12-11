@@ -12,17 +12,21 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 
 object NexColors {
     // Canvas: near-black with a cool tint, like a game client rather than a tool app.
@@ -36,7 +40,7 @@ object NexColors {
     val TextDim = Color(0xFF9C9CB0)
     val TextFaint = Color(0xFF5F6072)
 
-    // Accents
+    // Base accents
     val Emerald = Color(0xFF4CE89A)
     val Mint = Color(0xFF9BFFD4)
     val Teal = Color(0xFF35E0D6)
@@ -45,6 +49,17 @@ object NexColors {
     val Amber = Color(0xFFFFC65C)
     val Red = Color(0xFFFF6E7A)
     val Pink = Color(0xFFFF8FC7)
+
+    // Bright neon set used for posters, buttons and category tiles.
+    val NeonViolet = Color(0xFF9B6BFF)
+    val NeonPink = Color(0xFFFF5FA8)
+    val NeonCyan = Color(0xFF3BE8F0)
+    val NeonTeal = Color(0xFF2EE6C0)
+    val NeonAmber = Color(0xFFFFB23C)
+    val NeonOrange = Color(0xFFFF7A3C)
+    val NeonLime = Color(0xFFB4F461)
+    val NeonGreen = Color(0xFF3CE07A)
+    val NeonBlue = Color(0xFF5B8CFF)
 
     // Light canvas
     val LightBackground = Color(0xFFF3F2F8)
@@ -94,6 +109,9 @@ private val AppTypography = Typography(
 /** Bright leading stop for accent gradients. */
 fun glowOf(accent: Color): Color = lerp(accent, Color.White, 0.34f)
 
+/** Deep end of a gradient button, so the face reads as a solid colour, not a wash. */
+fun deepOf(accent: Color): Color = lerp(accent, Color.Black, 0.22f)
+
 @Composable
 fun NexTheme(
     accent: Long,
@@ -108,7 +126,7 @@ fun NexTheme(
             onPrimary = Color(0xFF0B0716),
             primaryContainer = accentColor.copy(alpha = 0.18f),
             onPrimaryContainer = accentColor,
-            secondary = NexColors.Blue,
+            secondary = NexColors.NeonCyan,
             onSecondary = Color(0xFF050A18),
             background = NexColors.Ink,
             onBackground = NexColors.Text,
@@ -149,18 +167,50 @@ fun NexTheme(
     }
 }
 
+/** Diagonal light streaks, the glossy game-client look from the logo art. */
+fun androidx.compose.ui.graphics.drawscope.DrawScope.diagonalStreaks(accent: Color, alpha: Float) {
+    val w = size.width
+    val h = size.height
+    val a = accent.copy(alpha = alpha)
+    rotate(degrees = -20f, pivot = Offset(w / 2f, h / 2f)) {
+        drawRoundRect(
+            brush = Brush.verticalGradient(listOf(Color.Transparent, a, Color.Transparent)),
+            topLeft = Offset(w * 0.62f, -h * 0.4f),
+            size = androidx.compose.ui.geometry.Size(w * 0.26f, h * 1.8f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.08f)
+        )
+        drawRoundRect(
+            brush = Brush.verticalGradient(listOf(Color.Transparent, accent.copy(alpha = alpha * 0.35f), Color.Transparent)),
+            topLeft = Offset(-w * 0.18f, h * 0.35f),
+            size = androidx.compose.ui.geometry.Size(w * 0.4f, h * 0.3f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.1f)
+        )
+    }
+}
+
+/** Background styles offered in Settings. */
+const val BG_POSTER = "poster"
+const val BG_AURORA = "aurora"
+const val BG_PLAIN = "plain"
+
 /**
- * Static, layered background: deep base gradient, one violet aurora in the top corner,
- * one cool glow at the bottom and a faint vignette. Drawn once, so scrolling stays cheap.
+ * App background: a poster photo behind a heavy scrim, a violet aurora, or a plain gradient.
+ * A diagonal streak layer and a vignette keep the client mood in every style.
  */
 @Composable
-fun LauncherBackground(dark: Boolean = LocalDarkTheme.current, content: @Composable () -> Unit) {
+fun LauncherBackground(
+    style: String = BG_AURORA,
+    posterId: String? = null,
+    dark: Boolean = LocalDarkTheme.current,
+    content: @Composable () -> Unit
+) {
     val accent = LocalAccent.current
     val base = if (dark) NexColors.Ink else NexColors.LightBackground
     val top = if (dark) Color(0xFF0B0A16) else Color(0xFFFFFFFF)
     val bottom = if (dark) NexColors.InkDeep else Color(0xFFE7E4F2)
     val auroraA = if (dark) accent.copy(alpha = 0.30f) else Color(0xFFD6CFFF).copy(alpha = 0.6f)
-    val auroraB = if (dark) NexColors.Blue.copy(alpha = 0.14f) else Color(0xFFC9DBFF).copy(alpha = 0.5f)
+    val auroraB = if (dark) NexColors.NeonBlue.copy(alpha = 0.14f) else Color(0xFFC9DBFF).copy(alpha = 0.5f)
+    val poster = remember(posterId) { NexArt.poster(posterId) }
 
     val vertical = remember(base, top, bottom) { Brush.verticalGradient(listOf(top, base, bottom)) }
 
@@ -168,40 +218,73 @@ fun LauncherBackground(dark: Boolean = LocalDarkTheme.current, content: @Composa
         modifier = Modifier
             .fillMaxSize()
             .background(base)
-            .drawBehind {
-                drawRect(brush = vertical)
-                val radiusA = size.width * 1.25f
-                val centerA = Offset(size.width * 0.95f, -size.height * 0.10f)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(auroraA, Color.Transparent),
-                        center = centerA,
-                        radius = radiusA
-                    ),
-                    radius = radiusA,
-                    center = centerA
-                )
-                val centerB = Offset(-size.width * 0.2f, size.height * 0.85f)
-                val radiusB = size.width * 1.05f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(auroraB, Color.Transparent),
-                        center = centerB,
-                        radius = radiusB
-                    ),
-                    radius = radiusB,
-                    center = centerB
-                )
-                // Vignette keeps the eye on the content, like a game menu.
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f)),
-                        center = Offset(size.width / 2f, size.height * 0.45f),
-                        radius = size.maxDimension * 0.75f
-                    )
-                )
-            }
     ) {
-        content()
+        if (style == BG_POSTER) {
+            AsyncImage(
+                model = NexArt.uri(poster.file),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(if (dark) 0.62f else 0.34f)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                top.copy(alpha = if (dark) 0.72f else 0.55f),
+                                base.copy(alpha = if (dark) 0.80f else 0.72f),
+                                bottom.copy(alpha = 0.94f)
+                            )
+                        )
+                    )
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    drawRect(brush = vertical)
+                    if (style != BG_POSTER) {
+                        val radiusA = size.width * 1.25f
+                        val centerA = Offset(size.width * 0.95f, -size.height * 0.10f)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(auroraA, Color.Transparent),
+                                center = centerA,
+                                radius = radiusA
+                            ),
+                            radius = radiusA,
+                            center = centerA
+                        )
+                        val centerB = Offset(-size.width * 0.2f, size.height * 0.85f)
+                        val radiusB = size.width * 1.05f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(auroraB, Color.Transparent),
+                                center = centerB,
+                                radius = radiusB
+                            ),
+                            radius = radiusB,
+                            center = centerB
+                        )
+                    } else {
+                        diagonalStreaks(accent, if (dark) 0.10f else 0.06f)
+                    }
+                    // Vignette keeps the eye on the content, like a game menu.
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.28f)),
+                            center = Offset(size.width / 2f, size.height * 0.45f),
+                            radius = size.maxDimension * 0.78f
+                        )
+                    )
+                }
+        ) {
+            content()
+        }
     }
 }

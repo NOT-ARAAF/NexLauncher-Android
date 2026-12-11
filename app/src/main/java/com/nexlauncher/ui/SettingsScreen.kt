@@ -51,8 +51,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import coil.compose.AsyncImage
 import androidx.compose.ui.unit.dp
 import com.nexlauncher.core.Files2
 import com.nexlauncher.core.Fmt
@@ -62,7 +64,11 @@ import com.nexlauncher.data.JavaRuntime
 import com.nexlauncher.data.LauncherSettings
 import com.nexlauncher.data.RendererInfo
 import com.nexlauncher.data.StorageArea
+import com.nexlauncher.ui.theme.BG_AURORA
+import com.nexlauncher.ui.theme.BG_PLAIN
+import com.nexlauncher.ui.theme.BG_POSTER
 import com.nexlauncher.ui.theme.LocalDarkTheme
+import com.nexlauncher.ui.theme.NexArt
 import com.nexlauncher.ui.theme.NexColors
 import com.nexlauncher.ui.theme.glowOf
 import kotlinx.coroutines.Dispatchers
@@ -71,7 +77,14 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 private val accentOptions = listOf(
-    0xFF8A7CFF, 0xFF6EA8FE, 0xFFFFC857, 0xFFFF6B6B, 0xFFB388FF, 0xFF33E1ED, 0xFFFF8FC7
+    0xFF8A7CFF, 0xFF9B6BFF, 0xFF5B8CFF, 0xFF3BE8F0, 0xFF2EE6C0,
+    0xFF3CE07A, 0xFFB4F461, 0xFFFFB23C, 0xFFFF7A3C, 0xFFFF5FA8
+)
+
+private val backgroundStyles = listOf(
+    BG_POSTER to "Poster",
+    BG_AURORA to "Aurora",
+    BG_PLAIN to "Plain"
 )
 
 private val themeModes = listOf("dark" to "Dark", "light" to "Light")
@@ -146,32 +159,35 @@ fun SettingsScreen() {
             NexCard {
                 Text("Accent", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    accentOptions.forEach { colorValue ->
-                        val selected = settings.accentColor == colorValue
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(Color(colorValue))
-                                .border(
-                                    width = if (selected) 2.dp else 0.dp,
-                                    color = if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent,
-                                    shape = CircleShape
-                                )
-                                .clickable { update { it.copy(accentColor = colorValue) } },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (selected) {
-                                Icon(
-                                    Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = Color(0xFF07130C),
-                                    modifier = Modifier.size(17.dp)
-                                )
+                accentOptions.chunked(5).forEach { rowColors ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        rowColors.forEach { colorValue ->
+                            val selected = settings.accentColor == colorValue
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(colorValue))
+                                    .border(
+                                        width = if (selected) 2.dp else 0.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent,
+                                        shape = CircleShape
+                                    )
+                                    .clickable { update { it.copy(accentColor = colorValue) } },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = Color(0xFF07130C),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
+                    Spacer(Modifier.height(9.dp))
                 }
                 Spacer(Modifier.height(14.dp))
                 Text("Theme", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -181,6 +197,65 @@ fun SettingsScreen() {
                     selectedIndex = if (settings.darkTheme) 0 else 1,
                     onSelect = { index -> update { it.copy(darkTheme = index == 0) } }
                 )
+                Spacer(Modifier.height(14.dp))
+                Text("Background", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                SegmentedTabs(
+                    labels = backgroundStyles.map { it.second },
+                    selectedIndex = backgroundStyles.indexOfFirst { it.first == settings.backgroundStyle }.coerceAtLeast(0),
+                    onSelect = { index ->
+                        update { it.copy(backgroundStyle = backgroundStyles[index].first) }
+                    }
+                )
+                if (settings.backgroundStyle == BG_POSTER) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        NexArt.posters.forEach { poster ->
+                            val selected = settings.backgroundPoster == poster.id
+                            Box(
+                                modifier = Modifier
+                                    .width(74.dp)
+                                    .height(46.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.White.copy(alpha = 0.05f))
+                                    .border(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) poster.accent else Color.White.copy(alpha = 0.10f),
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable { update { it.copy(backgroundPoster = poster.id) } }
+                            ) {
+                                AsyncImage(
+                                    model = NexArt.uri(poster.file),
+                                    contentDescription = poster.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp))
+                                )
+                                if (selected) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(3.dp)
+                                            .size(14.dp)
+                                            .clip(CircleShape)
+                                            .background(poster.accent),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = Color(0xFF07130C),
+                                            modifier = Modifier.size(10.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 SliderRow(
                     label = "Interface scale",

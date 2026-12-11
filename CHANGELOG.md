@@ -2,6 +2,25 @@
 
 Version numbers follow the APK `versionName`. Dates are release dates.
 
+## 1.6.0 — 11 December 2026
+
+**Poster art, colour and a background picker.**
+
+- Seven poster artworks ship in `assets/art` (about 760 KB): the Home hero, a new Featured row
+  and every instance card use them, so the launcher shows art with no network request.
+- New Background setting in Appearance: **Poster** (with a thumbnail picker), **Aurora** or
+  **Plain**. The whole app background follows it, with diagonal streaks and a vignette.
+- The Play button is now a bright green gradient with a gloss line and a coloured glow.
+  Shortcut and content tiles use violet, cyan, pink, green and amber.
+- Ten accent colours (violet, blue, cyan, teal, green, lime, amber, orange, pink) replace seven.
+- Cards carry a faint accent wash and every section title has a colour bar, so the new palette
+  reaches every screen, not only Home.
+- Java 17, Java 21 and the Nex HUD are still inside the APK.
+- APK: 89,111,925 bytes (85.0 MB), SHA-256
+  `60077964b77e3929198713cac9d2306d9bb5a1c2a779092bef23535675049a89`.
+- Builds with `./gradlew assembleRelease`; unit tests pass. The new UI was not viewed on a
+  device or emulator: none was available in this build environment.
+
 ## 1.5.0 — 11 December 2026
 
 **Lunar-style home and a runtime inside the APK.**

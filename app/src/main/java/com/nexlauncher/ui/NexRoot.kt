@@ -44,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +65,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.nexlauncher.core.Nex
 import com.nexlauncher.ui.theme.LauncherBackground
 import com.nexlauncher.ui.theme.LocalDarkTheme
 
@@ -99,10 +101,14 @@ fun NexRoot() {
     val route = backStack?.destination?.route
     val showBar = destinations.any { it.route == route } || route == "more" ||
         route == "mods" || route == "setup"
+    val settings by Nex.settings.settings.collectAsState()
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val expanded = maxWidth >= 840.dp
-        LauncherBackground {
+        LauncherBackground(
+            style = settings.backgroundStyle,
+            posterId = settings.backgroundPoster
+        ) {
             Row(modifier = Modifier.fillMaxSize()) {
                 if (expanded) {
                     SideRail(

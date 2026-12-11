@@ -71,7 +71,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 private val accentOptions = listOf(
-    0xFF3DDC84, 0xFF6EA8FE, 0xFFFFC857, 0xFFFF6B6B, 0xFFB388FF, 0xFF33E1ED, 0xFFFF8FC7
+    0xFF8A7CFF, 0xFF6EA8FE, 0xFFFFC857, 0xFFFF6B6B, 0xFFB388FF, 0xFF33E1ED, 0xFFFF8FC7
 )
 
 private val themeModes = listOf("dark" to "Dark", "light" to "Light")

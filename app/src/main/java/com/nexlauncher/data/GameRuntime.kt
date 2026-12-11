@@ -472,6 +472,17 @@ class GameRuntimeManager(
                     IllegalStateException("No downloadable Android Java runtime for Java $major")
                 )
             onStep("Downloading ${pkg.label} (${pkg.approxMb} MB)")
+            // Java 17 and 21 ship inside the APK, so the first launch needs no upload:
+            // the archive is copied once to cache and unpacked locally.
+            val bundled = copyBundledArchive(pkg)
+            if (bundled != null) {
+                onStep("Unpacking ${pkg.label} from the app")
+                val installed = installJvmArchive(bundled, pkg.id)
+                if (installed.isSuccess && layout.healthyJvm() != null) {
+                    onStep("${pkg.label} is ready")
+                    return@withContext installed.map { it }
+                }
+            }
             val cacheDir = File(context.cacheDir, "runtime-packs").apply { mkdirs() }
             val zip = File(cacheDir, "${pkg.id}-pojav.zip")
             val group = "runtime-${pkg.id}"
@@ -701,6 +712,22 @@ class GameRuntimeManager(
         } else file.length()
         return Fmt.bytes(size(layout.root))
     }
+
+    /** Copies the packaged JRE archive (assets/runtime/<id>-pojav.zip) to cache, if present. */
+    fun hasBundledJvm(packageId: String): Boolean = runCatching {
+        context.assets.open("runtime/${packageId}-pojav.zip").close()
+        true
+    }.getOrDefault(false)
+
+    private fun copyBundledArchive(pkg: RuntimePackage): File? = runCatching {
+        val target = File(context.cacheDir, "bundled/${pkg.id}-pojav.zip")
+        if (target.exists() && target.length() > 1_000_000) return@runCatching target
+        context.assets.open("runtime/${pkg.id}-pojav.zip").use { input ->
+            target.parentFile?.mkdirs()
+            target.outputStream().use { output -> input.copyTo(output) }
+        }
+        target.takeIf { it.length() > 1_000_000 }
+    }.getOrNull()
 
     private fun preferredAbi(): String {
         val abis = Build.SUPPORTED_ABIS

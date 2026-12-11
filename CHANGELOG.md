@@ -2,6 +2,23 @@
 
 Version numbers follow the APK `versionName`. Dates are release dates.
 
+## 1.5.0 — 11 December 2026
+
+**Lunar-style home and a runtime inside the APK.**
+
+- New home screen: a wide hero panel with the selected version, a turning skin render, a glow
+  behind the character and a large Play button. Instance cards and a content grid sit below it.
+- New violet palette, larger 20 dp cards, a floating bottom dock with an animated active pill,
+  and slide/fade transitions on every route.
+- Java 17 and Java 21 runtimes now ship in `assets/runtime`. The first launch copies and unpacks
+  the bundled archive, so no runtime download is needed. Missing versions still download.
+- The Nex HUD mod jar (`nexlauncher-hud-1.2.0.jar`) ships in `assets/hud`. An instance page can
+  install or remove it for Fabric 1.20.x.
+- APK: 88,325,972 bytes (84.2 MB), SHA-256
+  `f54e0ba6254359a2271e12a28206ea71e6055cd3859062c23396a1801a78966e`.
+- Unit tests pass. The game launch path was not run here: no Android device or emulator was
+  available in this build environment.
+
 ## 1.3.0 — 9 December 2026
 
 **Setup does the work.**

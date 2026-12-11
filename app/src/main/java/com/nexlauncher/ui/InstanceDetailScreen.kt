@@ -59,6 +59,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+private const val HUD_JAR = "nexlauncher-hud-1.2.0.jar"
+
 @Composable
 fun InstanceDetailScreen(
     instanceId: String,
@@ -78,6 +80,12 @@ fun InstanceDetailScreen(
     var loaderLog by remember { mutableStateOf<String?>(null) }
     var logPreview by remember { mutableStateOf<Pair<String, String>?>(null) }
     var ram by remember(instance?.id) { mutableStateOf(instance?.ramMb?.takeIf { it > 0 } ?: settings.ramMb) }
+    var hudPresent by remember(instance?.id) {
+        mutableStateOf(
+            instance != null && File(Nex.paths.modsDir(instance.id), HUD_JAR).exists()
+        )
+    }
+    var hudBusy by remember { mutableStateOf(false) }
 
     LaunchedEffect(instanceId) {
         Nex.instances.refreshInstalledFlags()
@@ -307,6 +315,84 @@ fun InstanceDetailScreen(
                         )
                     }
                     Text("Open", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+
+        item { SectionTitle("Nex HUD") }
+        item {
+            val hudSupported = instance.loader == LoaderType.FABRIC &&
+                instance.mcVersion.startsWith("1.20")
+            NexCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconTile(Icons.Default.Build, NexColors.Emerald, size = 42.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "In-game HUD",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            if (hudPresent) "Installed in this instance's mods folder"
+                            else "FPS, CPS, keystrokes, coordinates and more",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                when {
+                    !hudSupported -> Text(
+                        "The HUD is built for Fabric on Minecraft 1.20.x. " +
+                            "Create a Fabric 1.20.1 instance to use it.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NexColors.Amber
+                    )
+                    hudPresent -> GhostAction(
+                        text = "Remove HUD",
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        hudBusy = true
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                File(Nex.paths.modsDir(instance.id), HUD_JAR).delete()
+                            }
+                            hudPresent = false
+                            hudBusy = false
+                        }
+                    }
+                    else -> PrimaryAction(
+                        text = if (hudBusy) "Installing..." else "Install HUD",
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !hudBusy,
+                        loading = hudBusy
+                    ) {
+                        hudBusy = true
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val dir = Nex.paths.modsDir(instance.id).apply { mkdirs() }
+                                    Nex.appContext.assets.open("hud/$HUD_JAR").use { input ->
+                                        File(dir, HUD_JAR).outputStream().use { output ->
+                                            input.copyTo(output)
+                                        }
+                                    }
+                                    true
+                                }.getOrDefault(false)
+                            }
+                            hudPresent = ok
+                            hudBusy = false
+                        }
+                    }
+                }
+                if (hudSupported) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Needs Fabric API in the same instance. Right Shift opens the HUD editor in game.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

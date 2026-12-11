@@ -26,6 +26,14 @@ bundled. The JNI bridge in `app/src/main/cpp/nex_jni.c` is original code written
 project. If the GLFW/EGL glue from a GPLv3 launcher is ever integrated (see
 `docs/NATIVE_RUNTIME.md` §4), this app becomes a GPLv3 derivative work.
 
+## Cosmetics
+
+All skins and capes under `app/src/main/assets/cosmetics/` are drawn by
+`tools/gen_cosmetics.py` from colour palettes defined in that script. They are original works
+made for NexLauncher, are not copied from any community skin pack, and carry no third-party
+licence or credit requirement. Skins the user imports from their device stay on the device and
+remain the property of their author.
+
 ## Libraries
 
 - AndroidX / Jetpack Compose (Apache License 2.0)

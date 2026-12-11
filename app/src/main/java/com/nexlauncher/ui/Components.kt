@@ -57,26 +57,24 @@ import com.nexlauncher.ui.theme.NexColors
 import com.nexlauncher.ui.theme.NexDimens
 import com.nexlauncher.ui.theme.glowOf
 
-/** Elevated, subtly glossed surface used for every content block. */
+/** Flat surface used for every content block: one hairline, no gloss, 16 dp corners. */
 @Composable
 fun NexCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    contentPadding: Dp = 18.dp,
+    contentPadding: Dp = 14.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val dark = LocalDarkTheme.current
     val shape = RoundedCornerShape(NexDimens.cardRadius)
-    val fill = if (dark) NexColors.Card.copy(alpha = 0.94f) else MaterialTheme.colorScheme.surface
-    val gloss = if (dark) Color.White.copy(alpha = 0.05f) else Color.White
-    val border = if (dark) Color.White.copy(alpha = 0.075f) else MaterialTheme.colorScheme.outline
+    val fill = if (dark) NexColors.Card else MaterialTheme.colorScheme.surface
+    val border = if (dark) Color.White.copy(alpha = 0.07f) else MaterialTheme.colorScheme.outline
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(fill)
-            .background(Brush.verticalGradient(listOf(gloss, Color.Transparent)))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .border(1.dp, border, shape)
             .padding(contentPadding),
@@ -92,21 +90,10 @@ fun SectionTitle(title: String, action: String? = null, onAction: (() -> Unit)? 
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(width = 3.dp, height = 15.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(MaterialTheme.colorScheme.primary, glowOf(MaterialTheme.colorScheme.primary))
-                        )
-                    )
-            )
-            Spacer(Modifier.width(9.dp))
             Text(
                 text = title.uppercase(),
-                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.1.sp),
-                color = MaterialTheme.colorScheme.onBackground
+                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.2.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         if (action != null && onAction != null) {
@@ -191,12 +178,6 @@ fun PrimaryAction(
     Row(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .shadow(
-                elevation = if (enabled) 16.dp else 0.dp,
-                shape = shape,
-                ambientColor = accent.copy(alpha = 0.8f),
-                spotColor = accent.copy(alpha = 0.8f)
-            )
             .clip(shape)
             .background(brush)
             .clickable(
@@ -205,8 +186,8 @@ fun PrimaryAction(
                 indication = LocalIndication.current,
                 onClick = onClick
             )
-            .height(54.dp)
-            .padding(horizontal = 22.dp),
+            .height(50.dp)
+            .padding(horizontal = 20.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -247,7 +228,7 @@ fun GhostAction(
             .clip(shape)
             .background(Color.White.copy(alpha = if (LocalDarkTheme.current) 0.05f else 0.6f), shape)
             .clickable(onClick = onClick)
-            .height(54.dp)
+            .height(50.dp)
             .padding(horizontal = 18.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically

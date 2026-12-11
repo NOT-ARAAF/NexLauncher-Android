@@ -1,14 +1,17 @@
 package com.nexlauncher.ui
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -18,16 +21,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,304 +51,589 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import androidx.compose.ui.window.Dialog
 import com.nexlauncher.core.Nex
 import com.nexlauncher.data.Cosmetic
 import com.nexlauncher.data.CosmeticCatalogue
 import com.nexlauncher.data.CosmeticKind
-import com.nexlauncher.ui.theme.LocalDarkTheme
 import com.nexlauncher.ui.theme.NexColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * Wardrobe: the equipped outfit on top, then the locally owned catalogue.
+ * The cosmetics library: every bundled skin and cape, plus the ones the user imported.
  *
- * Everything shown here is stored on this device and rendered from textures bundled with the
- * APK. NexLauncher does not claim account-wide ownership, so items are labelled local.
+ * Ownership is local. A skin can be applied to the Minecraft profile (that is how it becomes
+ * visible in game); a cape is a local preview because Java Edition has no public cape API.
  */
 @Composable
 fun WardrobeScreen(onOpenMarketplace: () -> Unit) {
     val state by Nex.wardrobe.state.collectAsState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val context = LocalContext.current
     var tab by remember { mutableIntStateOf(0) }
+    var query by remember { mutableStateOf("") }
+    var tag by remember { mutableStateOf<String?>(null) }
+    var detail by remember { mutableStateOf<Cosmetic?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
 
-    val tabs = listOf("All", "Capes", "Skins")
-    val kindFilter = when (tab) {
-        1 -> CosmeticKind.CAPE
-        2 -> CosmeticKind.SKIN
+    val tabs = listOf("All", "Skins", "Capes", "Favorites")
+    val kind = when (tab) {
+        1 -> CosmeticKind.SKIN
+        2 -> CosmeticKind.CAPE
         else -> null
     }
-    val owned = CosmeticCatalogue.items.filter { state.isOwned(it.id) }
-    val listed = CosmeticCatalogue.search("", kindFilter).filter { !state.isOwned(it.id) }
+    val all = state.all()
+    val results = all
+        .filter { kind == null || it.kind == kind }
+        .filter { tag == null || it.tags.contains(tag) }
+        .filter {
+            query.isBlank() ||
+                it.name.contains(query.trim(), ignoreCase = true) ||
+                it.description.contains(query.trim(), ignoreCase = true) ||
+                it.tags.any { t -> t.contains(query.trim(), ignoreCase = true) }
+        }
+        .filter { tab != 3 || state.isFavorite(it.id) }
+    val filters = CosmeticCatalogue.tags(kind)
+    val recent = state.recent.mapNotNull { id -> all.firstOrNull { it.id == id } }.take(8)
+    val equippedSkin = state.equippedIn(CosmeticKind.SKIN)
+    val equippedCape = state.equippedIn(CosmeticKind.CAPE)
+
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: error("Could not read that file")
+                    val name = queryOrName(context, uri)
+                    Nex.wardrobe.importSkin(name, bytes).getOrThrow()
+                }
+            }
+            result.onSuccess {
+                message = "${it.name} imported. It is in your Skins tab."
+                tab = 1
+            }.onFailure { message = it.message ?: "Import failed" }
+        }
+    }
 
     LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
+        columns = GridCells.Fixed(3),
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp
-        ),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 100.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            ScreenHeader(
-                eyebrow = "Cosmetics",
-                title = "Wardrobe",
-                subtitle = "${owned.size} owned · stored on this device",
-                trailing = {
-                    CircleIconButton(Icons.Default.ShoppingCart, "Open marketplace", onClick = onOpenMarketplace)
-                }
-            )
-        }
-
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            EquippedPanel(
-                state = state,
-                onUnequip = { kind ->
-                    Nex.wardrobe.unequip(kind)
-                    message = "Removed ${kind.label.dropLast(1).lowercase()}"
-                }
-            )
-        }
-
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            InlineNotice(
-                "Cosmetics are local previews. Minecraft only renders a cape or skin for other players " +
-                    "through a server or mod, so NexLauncher never pretends these are synced to your account.",
-                tint = NexColors.Blue,
-                icon = Icons.Default.Info
-            )
-        }
-
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Column {
-                Spacer(Modifier.height(4.dp))
-                SegmentedTabs(labels = tabs, selectedIndex = tab, onSelect = { tab = it })
-            }
-        }
-
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Column {
-                SectionTitle("Owned")
-                if (owned.isEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "Nothing installed yet. Everything in the marketplace is free.",
-                        style = MaterialTheme.typography.bodySmall,
+                        "COSMETICS",
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.6.sp),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        "Wardrobe",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        "${all.size} free items · ${state.owned.size} owned on this device",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                CircleIconButton(Icons.Default.Add, "Import a skin", onClick = { importPicker.launch(arrayOf("image/png", "image/jpeg")) })
             }
-        }
-
-        items(owned, key = { "owned-" + it.id }) { item ->
-            CosmeticCard(
-                item = item,
-                owned = true,
-                equipped = state.equipped[item.kind] == item.id,
-                onAction = {
-                    if (state.equipped[item.kind] == item.id) {
-                        Nex.wardrobe.unequip(item.kind)
-                        message = "Removed ${item.name}"
-                    } else {
-                        Nex.wardrobe.equip(item.id).onFailure { message = it.message }
-                            .onSuccess { message = "Equipped ${item.name}" }
-                    }
-                }
-            )
         }
 
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Column {
-                SectionTitle("Available", "Marketplace", onOpenMarketplace)
-            }
-        }
-
-        items(listed, key = { "free-" + it.id }) { item ->
-            CosmeticCard(
-                item = item,
-                owned = false,
-                equipped = false,
-                onAction = {
-                    Nex.wardrobe.install(item.id)
-                    Nex.wardrobe.equip(item.id)
-                    message = "Installed and equipped ${item.name}"
-                }
+            EquippedStrip(
+                skinName = equippedSkin?.name,
+                capeName = equippedCape?.name,
+                skinUrl = equippedSkin?.assetUrl,
+                capeUrl = equippedCape?.assetUrl,
+                model = equippedSkin?.model ?: "steve",
+                onRemoveSkin = { Nex.wardrobe.unequip(CosmeticKind.SKIN) },
+                onRemoveCape = { Nex.wardrobe.unequip(CosmeticKind.CAPE) }
             )
         }
 
         if (message != null) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Column {
-                    Spacer(Modifier.height(6.dp))
-                    InlineNotice(message!!, tint = NexColors.Emerald, icon = Icons.Default.Check)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EquippedPanel(
-    state: com.nexlauncher.data.WardrobeStore.State,
-    onUnequip: (CosmeticKind) -> Unit
-) {
-    val skin = state.equippedIn(CosmeticKind.SKIN)
-    val cape = state.equippedIn(CosmeticKind.CAPE)
-    val accent = MaterialTheme.colorScheme.primary
-
-    NexCard(contentPadding = 16.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(88.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(accent.copy(alpha = 0.30f), accent.copy(alpha = 0.06f))
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                if (skin != null) {
-                    AsyncImage(
-                        model = skin.assetUrl,
-                        contentDescription = skin.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Icon(Icons.Default.Face, contentDescription = null, tint = accent, modifier = Modifier.size(34.dp))
-                }
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text("EQUIPPED", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp), color = accent)
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    skin?.name ?: "No skin equipped",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    cape?.name ?: "No cape equipped",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (cape != null) {
-                AsyncImage(
-                    model = cape.assetUrl,
-                    contentDescription = cape.name,
-                    contentScale = ContentScale.Fit,
+                Row(
                     modifier = Modifier
-                        .width(66.dp)
-                        .height(44.dp)
+                        .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
+                        .background(NexColors.Emerald.copy(alpha = 0.10f))
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Check, contentDescription = null, tint = NexColors.Emerald, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        message!!,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Dismiss",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(14.dp)
+                            .clickable { message = null }
+                    )
+                }
+            }
+        }
+
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            SearchField(query, { query = it }, "Search skins and capes")
+        }
+
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                tabs.forEachIndexed { index, label ->
+                    FilterChipCompact(label, tab == index) { tab = index }
+                }
+                Spacer(Modifier.width(4.dp))
+                filters.take(12).forEach { filterTag ->
+                    FilterChipCompact(CosmeticCatalogue.tagLabel(filterTag), tag == filterTag) {
+                        tag = if (tag == filterTag) null else filterTag
+                    }
+                }
+            }
+        }
+
+        if (recent.isNotEmpty() && query.isBlank() && tag == null) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column {
+                    SectionLabel("Recently used")
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(recent, key = { "recent-" + it.id }) { item ->
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(Color.White.copy(alpha = 0.04f))
+                                    .clickable { detail = item }
+                                    .padding(3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CosmeticThumb(item, Modifier.size(30.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    item.name,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(end = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                Text(
+                    "${results.size} items",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "All free",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NexColors.Emerald
                 )
             }
         }
-        if (skin != null || cape != null) {
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (skin != null) {
-                    TinyAction("Remove skin") { onUnequip(CosmeticKind.SKIN) }
+
+        items(results, key = { it.id }) { item ->
+            CosmeticTile(
+                item = item,
+                owned = state.isOwned(item.id),
+                equipped = state.equipped[item.kind] == item.id,
+                favorite = state.isFavorite(item.id),
+                onFavorite = { Nex.wardrobe.toggleFavorite(item.id) },
+                onClick = {
+                    Nex.wardrobe.touchRecent(item.id)
+                    detail = item
                 }
-                if (cape != null) {
-                    TinyAction("Remove cape") { onUnequip(CosmeticKind.CAPE) }
-                }
-            }
+            )
         }
+
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Spacer(Modifier.height(6.dp))
+            InlineNotice(
+                "Skins apply to your Minecraft profile and show up in game. Java Edition has no " +
+                    "public cape API, so capes are a local preview until a server or mod provides them.",
+                tint = NexColors.Blue,
+                icon = Icons.Default.Info
+            )
+        }
+    }
+
+    detail?.let { item ->
+        CosmeticDetailDialog(
+            item = item,
+            owned = state.isOwned(item.id),
+            equipped = state.equipped[item.kind] == item.id,
+            favorite = state.isFavorite(item.id),
+            skinUrl = if (item.kind == CosmeticKind.CAPE) equippedSkin?.assetUrl else item.assetUrl,
+            capeUrl = if (item.kind == CosmeticKind.CAPE) item.assetUrl else equippedCape?.assetUrl,
+            onDismiss = { detail = null },
+            onFavorite = { Nex.wardrobe.toggleFavorite(item.id) },
+            onAction = {
+                val result = if (state.equipped[item.kind] == item.id) {
+                    Nex.wardrobe.unequip(item.kind)
+                    message = "${item.name} removed"
+                    null
+                } else {
+                    Nex.wardrobe.install(item.id)
+                    Nex.wardrobe.equip(item.id)
+                }
+                result?.onSuccess { message = "${item.name} equipped" }
+                    ?.onFailure { message = it.message }
+                detail = null
+            },
+            onDelete = if (item.imported) ({
+                Nex.wardrobe.removeImported(item.id)
+                message = "${item.name} deleted"
+                detail = null
+            }) else null
+        )
+    }
+}
+
+private fun queryOrName(context: android.content.Context, uri: Uri): String {
+    val cursor = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+    val name = cursor?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    return (name ?: "Imported skin").substringBeforeLast('.').take(40)
+}
+
+/** Head-and-shoulders crop of a skin texture, or the cape panel, drawn crisply. */
+@Composable
+fun CosmeticThumb(item: Cosmetic, modifier: Modifier = Modifier) {
+    val bitmap = rememberSkinBitmap(item.assetUrl)
+    Canvas(modifier = modifier) {
+        val image = bitmap ?: return@Canvas
+        if (item.kind == CosmeticKind.CAPE) {
+            drawImage(
+                image = image,
+                srcOffset = IntOffset(1, 1),
+                srcSize = IntSize(10, 16),
+                dstOffset = IntOffset(0, 0),
+                dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+                filterQuality = FilterQuality.None
+            )
+            return@Canvas
+        }
+        val head = size.width * 0.62f
+        val headX = (size.width - head) / 2f
+        drawImage(
+            image = image,
+            srcOffset = IntOffset(8, 8),
+            srcSize = IntSize(8, 8),
+            dstOffset = IntOffset(headX.toInt(), (size.height * 0.08f).toInt()),
+            dstSize = IntSize(head.toInt(), head.toInt()),
+            filterQuality = FilterQuality.None
+        )
+        val bodyW = size.width * 0.72f
+        val bodyH = size.height * 0.42f
+        drawImage(
+            image = image,
+            srcOffset = IntOffset(20, 20),
+            srcSize = IntSize(8, 12),
+            dstOffset = IntOffset(((size.width - bodyW) / 2f).toInt(), (size.height * 0.58f).toInt()),
+            dstSize = IntSize(bodyW.toInt(), bodyH.toInt()),
+            filterQuality = FilterQuality.None
+        )
     }
 }
 
 @Composable
-private fun TinyAction(label: String, onClick: () -> Unit) {
-    Text(
-        label,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color.White.copy(alpha = if (LocalDarkTheme.current) 0.05f else 0.7f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-    )
-}
-
-@Composable
-internal fun CosmeticCard(
+private fun CosmeticTile(
     item: Cosmetic,
     owned: Boolean,
     equipped: Boolean,
-    onAction: () -> Unit
+    favorite: Boolean,
+    onFavorite: () -> Unit,
+    onClick: () -> Unit
 ) {
     val accent = Color(item.palette.first())
-    val shape = RoundedCornerShape(20.dp)
-    val lift by animateFloatAsState(if (owned) 1f else 0.985f, tween(200), label = "cosmetic-lift")
-    val frame by animateColorAsState(
-        if (equipped) accent.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.08f),
-        tween(220),
-        label = "cosmetic-frame"
-    )
-
     Column(
         modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(if (LocalDarkTheme.current) NexColors.Card.copy(alpha = 0.94f) else MaterialTheme.colorScheme.surface)
-            .border(1.dp, frame, shape)
-            .clickable(onClick = onAction)
-            .padding(10.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White.copy(alpha = 0.035f))
+            .border(
+                1.dp,
+                if (equipped) accent.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.06f),
+                RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(6.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(if (item.kind == CosmeticKind.CAPE) 1.6f else 1f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.28f), accent.copy(alpha = 0.05f)))),
-            contentAlignment = Alignment.Center
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(accent.copy(alpha = 0.10f))
         ) {
-            AsyncImage(
-                model = item.assetUrl,
-                contentDescription = item.name,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxWidth().aspectRatio(if (item.kind == CosmeticKind.CAPE) 2f else 1f)
+            CosmeticThumb(item, Modifier.fillMaxSize())
+            Icon(
+                if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                contentDescription = if (favorite) "Remove favourite" else "Add favourite",
+                tint = if (favorite) NexColors.Pink else Color.White.copy(alpha = 0.35f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(3.dp)
+                    .size(14.dp)
+                    .clickable(onClick = onFavorite)
             )
             if (equipped) {
-                Row(
+                Box(
                     modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .align(Alignment.BottomStart)
+                        .padding(3.dp)
+                        .clip(RoundedCornerShape(5.dp))
                         .background(accent.copy(alpha = 0.9f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 4.dp, vertical = 1.dp)
                 ) {
-                    Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF08120C), modifier = Modifier.size(11.dp))
-                    Spacer(Modifier.width(3.dp))
-                    Text("Worn", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFF08120C))
+                    Text("WORN", fontSize = 7.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF07120C))
+                }
+            } else if (!owned && !item.imported) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(3.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                ) {
+                    Text("FREE", fontSize = 7.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(5.dp))
         Text(
             item.name,
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            if (owned) (if (equipped) "Tap to remove" else "Tap to wear") else "Free · tap to get",
-            style = MaterialTheme.typography.labelSmall,
-            color = if (owned) MaterialTheme.colorScheme.onSurfaceVariant else accent,
+            item.tags.firstOrNull()?.let { CosmeticCatalogue.tagLabel(it) } ?: item.kind.label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1
         )
+    }
+}
+
+@Composable
+private fun EquippedStrip(
+    skinName: String?,
+    capeName: String?,
+    skinUrl: String?,
+    capeUrl: String?,
+    model: String,
+    onRemoveSkin: () -> Unit,
+    onRemoveCape: () -> Unit
+) {
+    NexCard(contentPadding = 12.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PlayerPreview(
+                skinUrl = skinUrl,
+                capeUrl = capeUrl,
+                model = model,
+                modifier = Modifier.size(width = 70.dp, height = 92.dp),
+                showFloor = false
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "EQUIPPED",
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.3.sp),
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    skinName ?: "No skin equipped",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    capeName ?: "No cape equipped",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (skinName != null) FilterChipCompact("Remove skin", false, onClick = onRemoveSkin)
+                    if (capeName != null) FilterChipCompact("Remove cape", false, onClick = onRemoveCape)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CosmeticDetailDialog(
+    item: Cosmetic,
+    owned: Boolean,
+    equipped: Boolean,
+    favorite: Boolean,
+    skinUrl: String?,
+    capeUrl: String?,
+    onDismiss: () -> Unit,
+    onFavorite: () -> Unit,
+    onAction: () -> Unit,
+    onDelete: (() -> Unit)?
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xFF0E131B))
+                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
+                .padding(14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        item.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        "${item.kind.label.dropLast(1)} · ${item.modelLabel} model · free",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    contentDescription = "Favourite",
+                    tint = if (favorite) NexColors.Pink else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(19.dp)
+                        .clickable(onClick = onFavorite)
+                )
+                Spacer(Modifier.width(10.dp))
+                Icon(
+                    Icons.Default.Close,
+                    contentDescription = "Close",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(19.dp)
+                        .clickable(onClick = onDismiss)
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(250.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            listOf(
+                                Color(item.palette.last()).copy(alpha = 0.22f),
+                                Color(0xFF0B0F15)
+                            )
+                        )
+                    )
+            ) {
+                RotatingPlayerPreview(
+                    skinUrl = skinUrl,
+                    capeUrl = capeUrl,
+                    model = item.model,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Text(
+                    "Drag to turn",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.45f),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                item.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (item.tags.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    item.tags.joinToString("  ·  ") { CosmeticCatalogue.tagLabel(it) },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PrimaryAction(
+                    text = when {
+                        equipped -> "Remove"
+                        owned -> "Equip"
+                        else -> "Get and equip"
+                    },
+                    icon = if (equipped) Icons.Default.Face else Icons.Default.Check,
+                    modifier = Modifier.weight(1f),
+                    onClick = onAction
+                )
+                if (onDelete != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(NexColors.Red.copy(alpha = 0.14f))
+                            .clickable(onClick = onDelete),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = NexColors.Red, modifier = Modifier.size(19.dp))
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                if (item.kind == CosmeticKind.SKIN) {
+                    "Applied to your selected Minecraft profile. Sign in with Microsoft to change the skin on your account."
+                } else {
+                    "Local preview only: Java Edition capes are not editable through Mojang's API."
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+            )
+        }
     }
 }

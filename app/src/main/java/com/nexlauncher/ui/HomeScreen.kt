@@ -1,10 +1,23 @@
 package com.nexlauncher.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,18 +29,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Face
-import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -46,13 +62,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,17 +75,22 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.nexlauncher.core.Fmt
 import com.nexlauncher.core.Nex
+import com.nexlauncher.data.CosmeticKind
 import com.nexlauncher.data.DownloadState
+import com.nexlauncher.data.DownloadTask
 import com.nexlauncher.data.Instance
 import com.nexlauncher.data.NewsItem
-import com.nexlauncher.data.LauncherSettings
-import com.nexlauncher.ui.theme.LocalDarkTheme
 import com.nexlauncher.ui.theme.NexColors
+import com.nexlauncher.ui.theme.NexDimens
 import com.nexlauncher.ui.theme.glowOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * Home is the client's landing screen: one hero with the selected version and a big Play
+ * button, the player's instances, the content store and Minecraft news.
+ */
 @Composable
 fun HomeScreen(
     onOpenVersions: () -> Unit,
@@ -107,190 +126,112 @@ fun HomeScreen(
     val selected = installed.firstOrNull { it.id == settings.selectedInstanceId }
         ?: installed.maxByOrNull { it.lastPlayed }
         ?: installed.firstOrNull()
-    val recent = instances.filter { it.lastPlayed > 0 }.sortedByDescending { it.lastPlayed }.take(6)
     val activeDownloads = tasks.filter {
-        it.state == DownloadState.DOWNLOADING || it.state == DownloadState.QUEUED || it.state == DownloadState.PAUSED
+        it.state == DownloadState.DOWNLOADING || it.state == DownloadState.QUEUED ||
+            it.state == DownloadState.PAUSED
     }
+    val skin = wardrobe.avatarSkin
+    val cape = wardrobe.equippedIn(CosmeticKind.CAPE)
+    val accountSkin = activeAccount?.skinUrl
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = 4.dp,
-            bottom = 28.dp
-        )
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 108.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            HomeTopBar(
+            HomeHeader(
                 username = activeAccount?.username,
-                skinUrl = activeAccount?.skinUrl ?: wardrobe.avatarSkin?.assetUrl,
+                skinUrl = accountSkin ?: skin?.assetUrl,
+                downloadCount = activeDownloads.size,
                 onOpenAccounts = onOpenAccounts,
+                onOpenDownloads = onOpenDownloads
+            )
+        }
+
+        item {
+            HeroCard(
+                instance = selected,
+                username = activeAccount?.username,
+                skinUrl = accountSkin ?: skin?.assetUrl,
+                capeUrl = cape?.assetUrl,
+                model = skin?.model ?: "steve",
+                signedIn = activeAccount != null,
+                onPlay = {
+                    val instance = selected
+                    when {
+                        instance == null -> onOpenVersions()
+                        !instance.installed -> bridge.installOnly(instance)
+                        else -> bridge.start(instance, activeAccount)
+                    }
+                },
+                onChooseVersion = {
+                    if (installed.size > 1) showSwitcher = true else onOpenVersions()
+                }
+            )
+        }
+
+        item {
+            QuickActions(
+                onOpenVersions = onOpenVersions,
+                onOpenMods = onOpenMods,
+                onOpenWardrobe = onOpenWardrobe,
                 onOpenSettings = onOpenSettings
             )
         }
 
-        item {
-            HeroPanel(
-                instance = selected,
-                settings = settings,
-                onPlay = {
-                    val instance = selected
-                    if (instance == null) onOpenVersions()
-                    else if (!instance.installed) bridge.installOnly(instance)
-                    else bridge.start(instance, activeAccount)
-                },
-                onSecondary = onOpenVersions,
-                onSwitch = if (installed.size > 1) ({ showSwitcher = true }) else null
-            )
+        if (activeDownloads.isNotEmpty()) {
+            item {
+                DownloadStrip(
+                    tasks = activeDownloads,
+                    onOpenDownloads = onOpenDownloads
+                )
+            }
         }
-
-        item { Spacer(Modifier.height(18.dp)) }
 
         if (installed.isEmpty() || !runtime.jvmReady || !runtime.lwjglReady) {
             item {
-                NexCard(onClick = onOpenSetup, contentPadding = 15.dp) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconTile(Icons.Default.Warning, NexColors.Amber, size = 40.dp)
-                        Spacer(Modifier.width(11.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "Finish setup",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                            Text(
-                                when {
-                                    installed.isEmpty() -> "Download a Minecraft version, Java and LWJGL in one place"
-                                    !runtime.jvmReady -> "Android Java runtime is missing"
-                                    else -> "LWJGL for Android is missing"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Icon(
-                            Icons.Default.ArrowForward,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-            item { Spacer(Modifier.height(10.dp)) }
-        }
-
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickAction(
-                    icon = Icons.Default.List,
-                    title = "Versions",
-                    subtitle = if (installed.isEmpty()) "Install Minecraft" else "${installed.size} installed",
-                    accent = NexColors.Blue,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenVersions
-                )
-                QuickAction(
-                    icon = Icons.Default.Build,
-                    title = "Installer",
-                    subtitle = "Mods, packs, worlds",
-                    accent = NexColors.Violet,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenMods
-                )
-            }
-        }
-        item { Spacer(Modifier.height(10.dp)) }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickAction(
-                    icon = Icons.Default.Face,
-                    title = "Wardrobe",
-                    subtitle = wardrobe.equippedIn(com.nexlauncher.data.CosmeticKind.CAPE)?.name ?: "Skins & capes",
-                    accent = NexColors.Pink,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenWardrobe
-                )
-                QuickAction(
-                    icon = Icons.Default.ShoppingCart,
-                    title = "Marketplace",
-                    subtitle = "Free cosmetics",
-                    accent = NexColors.Violet,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenMarketplace
-                )
-            }
-        }
-        item { Spacer(Modifier.height(10.dp)) }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickAction(
-                    icon = Icons.Default.KeyboardArrowDown,
-                    title = "Downloads",
-                    subtitle = if (activeDownloads.isEmpty()) "Queue is empty" else "${activeDownloads.size} active",
-                    accent = NexColors.Amber,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenDownloads
-                )
-                QuickAction(
-                    icon = Icons.Default.AccountCircle,
-                    title = "Accounts",
-                    subtitle = activeAccount?.username ?: "Sign in",
-                    accent = NexColors.Teal,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenAccounts
+                SetupNotice(
+                    title = "Finish setup",
+                    detail = when {
+                        installed.isEmpty() -> "Install a Minecraft version to start playing."
+                        !runtime.jvmReady -> "The Android Java runtime downloads on first play."
+                        else -> "LWJGL for Android downloads on first play."
+                    },
+                    onClick = onOpenSetup
                 )
             }
         }
 
-        if (activeDownloads.isNotEmpty()) {
-            item {
-                Spacer(Modifier.height(20.dp))
-                SectionTitle("In progress", "View all", onOpenDownloads)
-            }
-            items(activeDownloads.take(2), key = { "dl-" + it.id }) { task ->
-                NexCard(contentPadding = 14.dp) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconTile(Icons.Default.KeyboardArrowDown, NexColors.Amber, size = 38.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            ProgressBar(
-                                progress = task.progress,
-                                label = task.title,
-                                detail = when (task.state) {
-                                    DownloadState.PAUSED -> "Paused"
-                                    DownloadState.QUEUED -> "Queued"
-                                    else -> "${(task.progress * 100).toInt()}%"
-                                }
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-        }
-
-        if (recent.isNotEmpty()) {
-            item {
-                Spacer(Modifier.height(14.dp))
-                SectionTitle("Recently played")
-            }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(recent, key = { it.id }) { instance ->
-                        RecentCard(instance) { onOpenInstance(instance.id) }
-                    }
-                }
-            }
-        }
-
         item {
-            Spacer(Modifier.height(16.dp))
-            SectionTitle(if (installed.isEmpty()) "Launcher news" else "From Mojang")
+            HomeSectionTitle(
+                title = "Your instances",
+                action = "Library",
+                onAction = onOpenVersions
+            )
         }
+        item {
+            if (instances.isEmpty()) {
+                EmptyHero(
+                    title = "No instance yet",
+                    subtitle = "Pick a Minecraft version. Files download from Mojang inside NexLauncher.",
+                    actionLabel = "Browse versions",
+                    onAction = onOpenVersions
+                )
+            } else {
+                InstanceCarousel(
+                    instances = instances.sortedByDescending { it.lastPlayed },
+                    selectedId = selected?.id,
+                    onOpenInstance = onOpenInstance,
+                    onNew = onOpenVersions
+                )
+            }
+        }
+
+        item { HomeSectionTitle(title = "Discover content") }
+        item { DiscoverGrid(onOpenMods = onOpenMods, onOpenWardrobe = onOpenWardrobe) }
+
+        item { HomeSectionTitle(title = "Minecraft news") }
         if (news.isEmpty()) {
             item {
                 NexCard {
@@ -302,26 +243,14 @@ fun HomeScreen(
                 }
             }
         } else {
-            items(news.take(4), key = { it.title + it.date }) { item -> NewsCard(item) }
-        }
-
-        if (installed.isEmpty()) {
-            item {
-                Spacer(Modifier.height(10.dp))
-                InlineNotice(
-                    "No Minecraft version is installed yet. Open Versions to install one - files come " +
-                        "directly from Mojang's official servers and are SHA-1 verified.",
-                    tint = NexColors.Blue,
-                    icon = Icons.Default.Warning
-                )
-            }
+            items(news.take(3), key = { it.title + it.date }) { item -> NewsRow(item) }
         }
     }
 
     if (showSwitcher) {
         AlertDialog(
             onDismissRequest = { showSwitcher = false },
-            title = { Text("Selected instance") },
+            title = { Text("Selected version") },
             text = {
                 Column {
                     installed.forEach { instance ->
@@ -334,7 +263,7 @@ fun HomeScreen(
                                     Nex.settings.update { it.copy(selectedInstanceId = instance.id) }
                                     showSwitcher = false
                                 }
-                                .padding(vertical = 4.dp)
+                                .padding(vertical = 2.dp)
                         ) {
                             RadioButton(
                                 selected = instance.id == selected?.id,
@@ -344,10 +273,14 @@ fun HomeScreen(
                                 }
                             )
                             Column {
-                                Text(instance.name, color = MaterialTheme.colorScheme.onBackground)
                                 Text(
-                                    "${instance.mcVersion} - ${instance.loader.label}",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    instance.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onBackground
+                                )
+                                Text(
+                                    "${instance.mcVersion} · ${instance.loader.label}",
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -356,7 +289,10 @@ fun HomeScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showSwitcher = false }) { Text("Close") }
+                Row {
+                    TextButton(onClick = { showSwitcher = false; onOpenVersions() }) { Text("Manage") }
+                    TextButton(onClick = { showSwitcher = false }) { Text("Close") }
+                }
             }
         )
     }
@@ -365,274 +301,596 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeTopBar(
+private fun HomeHeader(
     username: String?,
     skinUrl: String?,
+    downloadCount: Int,
     onOpenAccounts: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenDownloads: () -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onOpenAccounts)) {
-            Avatar(name = username ?: "?", skinUrl = skinUrl, size = 44.dp)
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            glowOf(MaterialTheme.colorScheme.primary),
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                        )
+                    )
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("N", fontWeight = FontWeight.Black, color = Color(0xFF0B0716), fontSize = 17.sp)
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                "WELCOME BACK",
-                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.5.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                "NEXLAUNCHER",
+                style = MaterialTheme.typography.titleMedium.copy(letterSpacing = 1.4.sp),
+                color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                username ?: "Guest profile",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                "Minecraft Java Edition",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        CircleIconButton(Icons.Default.Settings, contentDescription = "Settings", onClick = onOpenSettings)
+        Box {
+            CircleIconButton(
+                icon = Icons.Default.KeyboardArrowDown,
+                contentDescription = "Downloads",
+                tint = MaterialTheme.colorScheme.onBackground,
+                onClick = onOpenDownloads
+            )
+            if (downloadCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(17.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        downloadCount.toString(),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF0B0716)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.06f))
+                .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+                .clickable(onClick = onOpenAccounts)
+                .padding(3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Avatar(name = username ?: "?", skinUrl = skinUrl, size = 30.dp)
+        }
     }
 }
 
+/** Big landing panel: version information, animated player render and the Play button. */
 @Composable
-private fun HeroPanel(
+private fun HeroCard(
     instance: Instance?,
-    settings: LauncherSettings,
+    username: String?,
+    skinUrl: String?,
+    capeUrl: String?,
+    model: String,
+    signedIn: Boolean,
     onPlay: () -> Unit,
-    onSecondary: () -> Unit,
-    onSwitch: (() -> Unit)?
+    onChooseVersion: () -> Unit
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    val deep = remember(accent) { lerp(accent, NexColors.InkDeep, 0.74f) }
-    val mid = remember(accent) { lerp(accent, NexColors.InkElevated, 0.45f) }
-    val shape = RoundedCornerShape(30.dp)
+    val shape = RoundedCornerShape(NexDimens.cardRadius + 2.dp)
+    val pulse = rememberInfiniteTransition(label = "hero-glow")
+    val glow by pulse.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.85f,
+        animationSpec = infiniteRepeatable(tween(2600), repeatMode = RepeatMode.Reverse),
+        label = "hero-glow-value"
+    )
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .height(258.dp)
             .clip(shape)
-            .background(Brush.linearGradient(listOf(deep, mid, NexColors.InkElevated)))
-            .drawWithCache {
-                val block = size.width / 16f
-                val paint = Color.White.copy(alpha = 0.045f)
-                onDrawBehind {
-                    for (row in 0..5) {
-                        for (col in 0..5) {
-                            if ((row + col) % 3 == 0) {
-                                drawRoundRect(
-                                    color = paint,
-                                    topLeft = Offset(size.width - block * (col + 2), block * (row + 0.6f)),
-                                    size = Size(block * 0.72f, block * 0.72f),
-                                    cornerRadius = CornerRadius(block * 0.16f)
-                                )
-                            }
-                        }
-                    }
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(accent.copy(alpha = 0.28f), Color.Transparent),
-                            center = Offset(size.width * 0.85f, size.height * 0.1f),
-                            radius = size.width * 0.7f
-                        ),
-                        radius = size.width * 0.7f,
-                        center = Offset(size.width * 0.85f, size.height * 0.1f)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        accent.copy(alpha = 0.42f),
+                        NexColors.CardHigh.copy(alpha = 0.98f),
+                        NexColors.Card
                     )
-                }
+                )
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.09f), shape)
+            .drawBehind {
+                val r = size.width * 0.62f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(glowOf(accent).copy(alpha = 0.30f * glow), Color.Transparent),
+                        center = Offset(size.width * 0.82f, size.height * 0.42f),
+                        radius = r
+                    ),
+                    radius = r,
+                    center = Offset(size.width * 0.82f, size.height * 0.42f)
+                )
             }
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(if (instance != null) NexColors.Emerald else NexColors.Amber)
-                )
-                Spacer(Modifier.width(7.dp))
-                Text(
-                    if (instance == null) "GET STARTED" else if (instance.installed) "READY TO PLAY" else "FILES MISSING",
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.6.sp),
-                    color = Color.White.copy(alpha = 0.72f)
-                )
-                Spacer(Modifier.weight(1f))
-                if (onSwitch != null) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.White.copy(alpha = 0.10f))
-                            .clickable(onClick = onSwitch)
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.Refresh,
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.9f),
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text("Switch", color = Color.White.copy(alpha = 0.9f), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(14.dp))
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 2.dp)
+                .width(168.dp)
+                .height(238.dp)
+        ) {
+            RotatingPlayerPreview(
+                skinUrl = skinUrl,
+                capeUrl = capeUrl,
+                model = model,
+                modifier = Modifier.fillMaxSize(),
+                autoSpin = true
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(18.dp)
+        ) {
             Text(
-                instance?.name ?: "Minecraft: Java Edition",
+                "MINECRAFT",
+                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.sp),
+                color = Color.White.copy(alpha = 0.75f)
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                instance?.mcVersion ?: "No version",
                 style = MaterialTheme.typography.displaySmall,
                 color = Color.White,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                if (instance == null) {
-                    "Install an official Mojang version to start playing."
-                } else {
-                    "Minecraft ${instance.mcVersion}  /  ${instance.loader.label}${instance.loaderVersion?.let { " $it" } ?: ""}"
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.66f)
-            )
-
-            Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HeroStat("RAM", "${instance?.ramMb?.takeIf { it > 0 } ?: settings.ramMb} MB", Modifier.weight(1f))
-                HeroStat("FPS", "${settings.maxFps}", Modifier.weight(1f))
-                HeroStat("CHUNKS", "${settings.renderDistance}", Modifier.weight(1f))
-            }
-
-            Spacer(Modifier.height(18.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                PrimaryAction(
-                    text = when {
-                        instance == null -> "Install version"
-                        !instance.installed -> "Install files"
-                        else -> "Play"
-                    },
-                    icon = Icons.Default.PlayArrow,
-                    modifier = Modifier.weight(1f),
-                    onClick = onPlay
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HeroChip(instance?.loader?.label ?: "Vanilla")
+                Spacer(Modifier.width(6.dp))
+                HeroChip(
+                    if (instance?.installed == true) "Installed" else "Not installed",
+                    tint = if (instance?.installed == true) NexColors.Emerald else NexColors.Amber
                 )
-                Box(
-                    modifier = Modifier
-                        .size(54.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White.copy(alpha = 0.10f))
-                        .clickable(onClick = onSecondary),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Default.List, contentDescription = "Versions", tint = Color.White, modifier = Modifier.size(22.dp))
-                }
             }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onChooseVersion)
+                    .padding(end = 8.dp, top = 2.dp, bottom = 2.dp)
+            ) {
+                Text(
+                    username?.takeIf { it.isNotBlank() } ?: "Offline profile",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White.copy(alpha = 0.92f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (signedIn) {
+                    Spacer(Modifier.width(5.dp))
+                    Icon(
+                        Icons.Default.CheckCircle,
+                        contentDescription = "Signed in",
+                        tint = NexColors.Emerald,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    Icons.Default.KeyboardArrowDown,
+                    contentDescription = "Change version",
+                    tint = Color.White.copy(alpha = 0.65f),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            PlayButton(
+                label = when {
+                    instance == null -> "Choose version"
+                    !instance.installed -> "Install"
+                    else -> "Play"
+                },
+                modifier = Modifier.width(186.dp),
+                onClick = onPlay
+            )
         }
     }
 }
 
 @Composable
-private fun HeroStat(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.08f))
-            .padding(horizontal = 12.dp, vertical = 9.dp)
+private fun HeroChip(text: String, tint: Color = Color.White) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color.White.copy(alpha = 0.10f))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(value, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+        Box(
+            modifier = Modifier
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(tint)
+        )
+        Spacer(Modifier.width(5.dp))
         Text(
-            label,
-            color = Color.White.copy(alpha = 0.55f),
-            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
+            text,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.92f),
             maxLines = 1
         )
+    }
+}
+
+/** The one call to action: large, gradient filled, springs when pressed. */
+@Composable
+private fun PlayButton(
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.955f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+        label = "play-press"
+    )
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(glowOf(accent), accent)))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .height(54.dp)
+            .padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            Icons.Default.PlayArrow,
+            contentDescription = null,
+            tint = Color(0xFF0B0716),
+            modifier = Modifier.size(23.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            label.uppercase(),
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.Black,
+                letterSpacing = 1.2.sp,
+                fontSize = 15.sp
+            ),
+            color = Color(0xFF0B0716)
+        )
+    }
+}
+
+@Composable
+private fun QuickActions(
+    onOpenVersions: () -> Unit,
+    onOpenMods: () -> Unit,
+    onOpenWardrobe: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        QuickAction(Icons.Default.List, "Versions", Modifier.weight(1f), onOpenVersions)
+        QuickAction(Icons.Default.Build, "Installer", Modifier.weight(1f), onOpenMods)
+        QuickAction(Icons.Default.Face, "Cosmetics", Modifier.weight(1f), onOpenWardrobe)
+        QuickAction(Icons.Default.Settings, "Settings", Modifier.weight(1f), onOpenSettings)
     }
 }
 
 @Composable
 private fun QuickAction(
     icon: ImageVector,
-    title: String,
-    subtitle: String,
-    accent: Color,
+    label: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    NexCard(modifier = modifier, onClick = onClick, contentPadding = 14.dp) {
+    val dark = true
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(NexDimens.innerRadius))
+            .background(NexColors.Card.copy(alpha = if (dark) 0.92f else 1f))
+            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(NexDimens.innerRadius))
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(21.dp)
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun DownloadStrip(tasks: List<DownloadTask>, onOpenDownloads: () -> Unit) {
+    val active = tasks.firstOrNull { it.state == DownloadState.DOWNLOADING } ?: tasks.first()
+    val speed = tasks.filter { it.state == DownloadState.DOWNLOADING }.sumOf { it.speed }
+    NexCard(onClick = onOpenDownloads, contentPadding = 14.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTile(icon, accent, size = 40.dp)
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Text(
+                if (active.state == DownloadState.PAUSED) "Paused" else "Downloading",
+                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                buildString {
+                    if (speed > 0) append(Fmt.speed(speed))
+                    if (tasks.size > 1) {
+                        if (isNotEmpty()) append(" · ")
+                        append("${tasks.size} items")
+                    }
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.height(7.dp))
+        ProgressBar(
+            progress = active.progress,
+            label = active.title,
+            detail = "${(active.progress * 100).toInt()}%"
+        )
+    }
+}
+
+@Composable
+private fun HomeSectionTitle(title: String, action: String? = null, onAction: (() -> Unit)? = null) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.weight(1f)
+        )
+        if (action != null && onAction != null) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    action,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
                 )
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                Icon(
+                    Icons.Default.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
                 )
             }
-            Icon(
-                Icons.Default.ArrowForward,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                modifier = Modifier.size(15.dp)
-            )
         }
     }
 }
 
 @Composable
-private fun RecentCard(instance: Instance, onClick: () -> Unit) {
-    val accent = MaterialTheme.colorScheme.primary
-    Box(
-        modifier = Modifier
-            .width(196.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(accent.copy(alpha = 0.20f), NexColors.Card.copy(alpha = 0.95f))
-                )
-            )
-            .clickable(onClick = onClick)
-            .padding(15.dp)
+private fun InstanceCarousel(
+    instances: List<Instance>,
+    selectedId: String?,
+    onOpenInstance: (String) -> Unit,
+    onNew: () -> Unit
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(vertical = 2.dp)
     ) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(Color.White.copy(alpha = 0.10f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.weight(1f))
+        items(instances, key = { it.id }) { instance ->
+            InstanceCard(
+                instance = instance,
+                selected = instance.id == selectedId
+            ) { onOpenInstance(instance.id) }
+        }
+        item {
+            Column(
+                modifier = Modifier
+                    .width(128.dp)
+                    .height(126.dp)
+                    .clip(RoundedCornerShape(NexDimens.innerRadius))
+                    .background(Color.White.copy(alpha = 0.03f))
+                    .border(
+                        1.dp,
+                        Color.White.copy(alpha = 0.10f),
+                        RoundedCornerShape(NexDimens.innerRadius)
+                    )
+                    .clickable(onClick = onNew),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    Icons.Default.Add,
+                    contentDescription = "New instance",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(Modifier.height(5.dp))
                 Text(
-                    instance.mcVersion,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.7f)
+                    "New",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun InstanceCard(instance: Instance, selected: Boolean, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    val border by animateColorAsState(
+        if (selected) accent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.07f),
+        tween(220),
+        label = "instance-border"
+    )
+    Column(
+        modifier = Modifier
+            .width(168.dp)
+            .height(126.dp)
+            .clip(RoundedCornerShape(NexDimens.innerRadius))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        accent.copy(alpha = if (selected) 0.24f else 0.10f),
+                        NexColors.Card
+                    )
+                )
+            )
+            .border(1.dp, border, RoundedCornerShape(NexDimens.innerRadius))
+            .clickable(onClick = onClick)
+            .padding(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF3F6B33)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("MC", fontSize = 8.5.sp, fontWeight = FontWeight.Black, color = Color(0xFFEAF6DD))
+            }
+            Spacer(Modifier.width(7.dp))
             Text(
-                instance.name,
-                style = MaterialTheme.typography.titleMedium,
+                instance.loader.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.8f),
+                maxLines = 1
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        Text(
+            instance.mcVersion,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            instance.name,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            when {
+                !instance.installed -> "Not installed"
+                instance.lastPlayed > 0 -> Fmt.relative(instance.lastPlayed)
+                else -> "Ready"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = if (instance.installed) NexColors.Emerald else NexColors.Amber
+        )
+    }
+}
+
+@Composable
+private fun DiscoverGrid(onOpenMods: () -> Unit, onOpenWardrobe: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            DiscoverTile(Icons.Default.Build, "Mods", "Modrinth", Modifier.weight(1f), onOpenMods)
+            DiscoverTile(Icons.Default.List, "Modpacks", "Curated", Modifier.weight(1f), onOpenMods)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            DiscoverTile(Icons.Default.Star, "Resource packs", "Textures", Modifier.weight(1f), onOpenMods)
+            DiscoverTile(Icons.Default.Search, "Shaders", "Visuals", Modifier.weight(1f), onOpenMods)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            DiscoverTile(Icons.Default.Face, "Cosmetics", "Skins and capes", Modifier.weight(1f), onOpenWardrobe)
+            DiscoverTile(Icons.Default.KeyboardArrowDown, "Downloads", "Transfers", Modifier.weight(1f), onOpenMods)
+        }
+    }
+}
+
+@Composable
+private fun DiscoverTile(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(NexDimens.innerRadius))
+            .background(NexColors.Card)
+            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(NexDimens.innerRadius))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(17.dp)
+            )
+        }
+        Spacer(Modifier.width(9.dp))
+        Column {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(3.dp))
             Text(
-                "${instance.loader.label} - ${Fmt.relative(instance.lastPlayed)}",
+                subtitle,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
@@ -642,49 +900,135 @@ private fun RecentCard(instance: Instance, onClick: () -> Unit) {
 }
 
 @Composable
-private fun NewsCard(item: NewsItem) {
-    val dark = LocalDarkTheme.current
-    NexCard(contentPadding = 12.dp) {
+private fun EmptyHero(
+    title: String,
+    subtitle: String,
+    actionLabel: String,
+    onAction: () -> Unit
+) {
+    NexCard(contentPadding = 18.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (item.imageUrl != null) {
-                AsyncImage(
-                    model = item.imageUrl,
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Default.PlayArrow,
                     contentDescription = null,
-                    modifier = Modifier
-                        .size(62.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
                 )
-                Spacer(Modifier.width(12.dp))
-            } else {
-                IconTile(Icons.Default.List, MaterialTheme.colorScheme.primary, size = 50.dp)
-                Spacer(Modifier.width(12.dp))
             }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        GhostAction(actionLabel, modifier = Modifier.fillMaxWidth(), onClick = onAction)
+    }
+}
+
+@Composable
+private fun SetupNotice(title: String, detail: String, onClick: () -> Unit) {
+    NexCard(onClick = onClick, contentPadding = 13.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(NexColors.Amber.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = NexColors.Amber,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    item.title,
+                    title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    listOf(item.category, item.date.take(10)).filter { it.isNotBlank() }.joinToString("  -  "),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (dark) NexColors.TextFaint else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (item.text.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        item.text,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
+            Text(
+                "SET UP",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
     }
-    Spacer(Modifier.height(9.dp))
+}
+
+@Composable
+private fun NewsRow(item: NewsItem) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(NexDimens.innerRadius))
+            .background(NexColors.Card.copy(alpha = 0.7f))
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (item.imageUrl != null) {
+            AsyncImage(
+                model = item.imageUrl,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(10.dp))
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Default.List,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                item.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                listOf(item.category, item.date.take(10)).filter { it.isNotBlank() }.joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                color = NexColors.TextFaint,
+                maxLines = 1
+            )
+        }
+    }
 }

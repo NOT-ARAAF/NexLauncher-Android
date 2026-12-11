@@ -179,7 +179,7 @@ data class JavaRuntime(
 
 @Serializable
 data class LauncherSettings(
-    val accentColor: Long = 0xFF3DDC84,
+    val accentColor: Long = 0xFF8A7CFF,
     val darkTheme: Boolean = true,
     val themeMode: String = "dark",
     val uiScale: Float = 1.0f,

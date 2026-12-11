@@ -59,8 +59,13 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
 
       - name: Build release APK
-        if: startsWith(github.ref, 'refs/tags/v')
         run: ./gradlew :app:assembleRelease --no-daemon
+
+      - name: Upload release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexlauncher-release
+          path: app/build/outputs/apk/release/app-release.apk
 
       - name: Signing check
         if: startsWith(github.ref, 'refs/tags/v')
